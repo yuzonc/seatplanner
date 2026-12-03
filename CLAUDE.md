@@ -142,7 +142,7 @@ Everything is in the `<script>` at the end of `index.html`, in numbered sections
 | 13e | Family review (Claude only, off) |
 | 13f | Floor plan upload (image backdrop; Claude conversion falls back to tracing) |
 | 13g | Save status `renderSave`, Excel export, layout file download/open, `browserDownload` |
-| 13h | Scenarios: `S.scenarios`, `Domain.metrics`, compare view (`openCompare`, `renderCompare`). Scenarios are left out of undo history (`snap()` skips them) |
+| 13h | Scenarios: `S.scenarios`, `Domain.metrics`, compare view (`openCompare`, `renderCompare`). Scenarios are left out of undo history (`snap()` skips them). New scenarios save locked; unlocking (needed to delete) means typing `SCEN_WORD` ("CHANGE"). A missing `locked` counts as locked |
 | 14. BOOT | Initial render, applies `FEATURES` |
 
 Plan document (also the layout file):
@@ -157,7 +157,7 @@ Plan document (also the layout file):
   seating:  { guestId: {t: tableId, s: seatIndex} },
   venue:    {base, main, stage, dance, rows:[{id, shape, tables, seats, label?}], upload?},
   settings: {snap, primeCount}, backdrop?,
-  scenarios: [{id, name, savedAt, doc: {...same shape without scenarios}}] }
+  scenarios: [{id, name, savedAt, locked, doc: {...same shape without scenarios}}] }
 ```
 
 ## Status of the shared online save (built)

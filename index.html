@@ -420,6 +420,10 @@ summary.sumbtn::-webkit-details-marker{display:none}
 .scn{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-top:1px solid var(--line)}
 .scn:first-child{border-top:0}
 .scn-t{display:flex;flex-direction:column;gap:2px}
+.scn-lock{font-size:11.5px;color:var(--muted);font-weight:600}
+.scn-cf{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--field)}
+.scn-cf p{margin:0;font-size:12.5px}
+.scn-cf input{text-transform:none}
 .compare{position:fixed;inset:0;z-index:15;background:var(--bg);overflow:auto;padding-block:calc(16px + env(safe-area-inset-top,0px)) calc(24px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 body.cmp-open{overflow:hidden}
 .cmp-in{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
@@ -2717,6 +2721,12 @@ $("#cloud-load").addEventListener("click", () => {
         but they're left out of undo history to keep it light.
    ===================================================================== */
 const SCEN_MAX = 12;
+/* Scenarios are locked as soon as they're saved. Unlocking (needed before
+   deleting) asks for the word below, typed exactly. Older scenarios with no
+   flag count as locked. */
+const SCEN_WORD = "CHANGE";
+const scenLocked = sc => sc.locked !== false;
+let scenAsk = null;
 const scenarioDoc = () => { const c = JSON.parse(snap()); delete c.importText; delete c.candidates; delete c.unmatched; return c; };
 Domain.metrics = function(s, lim){
   const chk = Domain.check(s, lim), R = Domain.ranks(s), tabs = Domain.tables(s);
@@ -2737,8 +2747,13 @@ function renderScen(){
     <div class="row" style="flex-wrap:nowrap"><input id="sc-name" placeholder="${esc(next)}" maxlength="40" aria-label="Scenario name"><button type="button" class="primary" id="sc-save">Save</button></div><p class="err" id="sc-err" hidden></p>`;
   if (list.length) {
     h += `<div class="scl">` + list.slice().sort((a, b) => b.savedAt - a.savedAt).map(sc => { const m = Domain.metrics(sc.doc, Domain.subLimit(S));
-      return `<div class="scn"><div class="scn-t"><strong>${esc(sc.name)}</strong><span class="hint">Saved ${ago(sc.savedAt)}, ${metricLine(m)}</span></div>
-        <div class="row" style="gap:4px"><button type="button" class="sm" data-sccmp="${sc.id}">Compare</button><button type="button" class="sm" data-scopen="${sc.id}">Open</button><button type="button" class="sm danger" data-scdel="${sc.id}" aria-label="Delete ${esc(sc.name)}">Delete</button></div></div>`; }).join("") + `</div>`;
+      const locked = scenLocked(sc), asking = scenAsk === sc.id;
+      const act = locked ? `<button type="button" class="sm" data-scunlock="${sc.id}" aria-label="Unlock ${esc(sc.name)}">Unlock</button>`
+        : `<button type="button" class="sm" data-sclock="${sc.id}" aria-label="Lock ${esc(sc.name)}">Lock</button><button type="button" class="sm danger" data-scdel="${sc.id}" aria-label="Delete ${esc(sc.name)}">Delete</button>`;
+      const cf = asking ? `<div class="scn-cf"><p>This scenario is locked. To unlock it, type <strong>${SCEN_WORD}</strong> in capital letters.</p>
+        <div class="row" style="flex-wrap:nowrap;gap:4px"><input id="sc-cf-in" autocomplete="off" spellcheck="false" aria-label="Type ${SCEN_WORD} to unlock"><button type="button" class="sm primary" data-scok="${sc.id}" disabled>Unlock</button><button type="button" class="sm" data-sccancel="1">Cancel</button></div></div>` : "";
+      return `<div class="scn"><div class="scn-t"><strong>${esc(sc.name)}</strong>${locked ? `<span class="scn-lock">Locked</span>` : ""}<span class="hint">Saved ${ago(sc.savedAt)}, ${metricLine(m)}</span></div>
+        <div class="row" style="gap:4px"><button type="button" class="sm" data-sccmp="${sc.id}">Compare</button><button type="button" class="sm" data-scopen="${sc.id}">Open</button>${act}</div>${cf}</div>`; }).join("") + `</div>`;
     if (list.length >= 2) h += `<button type="button" id="sc-cmp2">Compare two saved scenarios</button>`;
   } else h += `<p class="hint">No scenarios yet. Save one now, then rearrange and save another.</p>`;
   $("#scen").innerHTML = h;
@@ -2747,8 +2762,8 @@ function saveScenario(){
   const list = S.scenarios || (S.scenarios = []), name = ($("#sc-name").value.trim() || `Option ${String.fromCharCode(65 + Math.min(list.length, 25))}`).slice(0, 40);
   if (list.length >= SCEN_MAX) return showErr("#sc-err", `You can keep up to ${SCEN_MAX}. Delete one first.`);
   if (list.some(x => x.name.toLowerCase() === name.toLowerCase())) return showErr("#sc-err", `"${name}" already exists. Pick another name.`);
-  list.push({id: uid(), name, savedAt: Date.now(), doc: scenarioDoc()}); persist(); renderScen();
-  toast(`Saved "${name}". Keep editing, then compare it with the new layout.`);
+  list.push({id: uid(), name, savedAt: Date.now(), locked: true, doc: scenarioDoc()}); persist(); renderScen();
+  toast(`Saved and locked "${name}". Keep editing, then compare it with the new layout.`);
 }
 function openScenario(id){
   const sc = (S.scenarios || []).find(x => x.id === id); if (!sc) return;
@@ -2786,15 +2801,26 @@ function renderCompare(){
 }
 $("#b-scen").addEventListener("click", () => { if ($("#scen").hidden) { renderScen(); togglePop("#scen", "#b-scen"); setTimeout(() => $("#sc-name").focus(), 0); } else closePops(); });
 $("#scen").addEventListener("click", e => {
+  e.stopPropagation(); /* buttons here re-render the list, so the document handler would see a detached target and close the popover */
   if (e.target.id === "sc-save") return saveScenario();
   if (e.target.id === "sc-cmp2") { const l = S.scenarios.slice().sort((a, b) => b.savedAt - a.savedAt); return openCompare(l[1].id, l[0].id); }
   const c = e.target.closest("[data-sccmp]"); if (c) return openCompare(c.dataset.sccmp, "current");
   const o = e.target.closest("[data-scopen]"); if (o) return openScenario(o.dataset.scopen);
+  const ul = e.target.closest("[data-scunlock]"); if (ul) { scenAsk = ul.dataset.scunlock; renderScen(); setTimeout(() => { const i = $("#sc-cf-in"); if (i) i.focus(); }, 0); return; }
+  if (e.target.closest("[data-sccancel]")) { scenAsk = null; return renderScen(); }
+  const ok = e.target.closest("[data-scok]");
+  if (ok) { const sc = (S.scenarios || []).find(x => x.id === ok.dataset.scok), i = $("#sc-cf-in");
+    if (!sc || !i || i.value.trim() !== SCEN_WORD) return;
+    sc.locked = false; scenAsk = null; persist(); renderScen(); return toast(`Unlocked "${sc.name}". You can delete it now.`); }
+  const lk = e.target.closest("[data-sclock]");
+  if (lk) { const sc = (S.scenarios || []).find(x => x.id === lk.dataset.sclock); if (sc) { sc.locked = true; persist(); renderScen(); toast(`Locked "${sc.name}"`); } return; }
   const d = e.target.closest("[data-scdel]");
-  if (d) { if (!d.dataset.armed) { d.dataset.armed = "1"; d.textContent = "Confirm"; setTimeout(() => { if (d.isConnected) { delete d.dataset.armed; d.textContent = "Delete"; } }, 4000); return; }
+  if (d) { const sc = (S.scenarios || []).find(x => x.id === d.dataset.scdel); if (!sc || scenLocked(sc)) return renderScen(); if (!d.dataset.armed) { d.dataset.armed = "1"; d.textContent = "Confirm"; setTimeout(() => { if (d.isConnected) { delete d.dataset.armed; d.textContent = "Delete"; } }, 4000); return; }
     S.scenarios = S.scenarios.filter(x => x.id !== d.dataset.scdel); persist(); renderScen(); toast("Scenario deleted"); }
 });
-$("#scen").addEventListener("keydown", e => { if (e.target.id === "sc-name") { showErr("#sc-err", ""); if (e.key === "Enter") { e.preventDefault(); saveScenario(); } } });
+$("#scen").addEventListener("input", e => { if (e.target.id === "sc-cf-in") { const b = $("#scen [data-scok]"); if (b) b.disabled = e.target.value.trim() !== SCEN_WORD; } });
+$("#scen").addEventListener("keydown", e => { if (e.target.id === "sc-cf-in") { if (e.key === "Enter") { e.preventDefault(); const b = $("#scen [data-scok]"); if (b && !b.disabled) b.click(); } else if (e.key === "Escape") { e.stopPropagation(); scenAsk = null; renderScen(); } return; }
+  if (e.target.id === "sc-name") { showErr("#sc-err", ""); if (e.key === "Enter") { e.preventDefault(); saveScenario(); } } });
 $("#cmp-a").addEventListener("change", e => { cmp.a = e.target.value; renderCompare(); });
 $("#cmp-b").addEventListener("change", e => { cmp.b = e.target.value; renderCompare(); });
 $("#cmp-swap").addEventListener("click", () => { [cmp.a, cmp.b] = [cmp.b, cmp.a]; renderCompare(); });
