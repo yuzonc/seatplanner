@@ -420,6 +420,11 @@ summary.sumbtn::-webkit-details-marker{display:none}
 .scn{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-top:1px solid var(--line)}
 .scn:first-child{border-top:0}
 .scn-t{display:flex;flex-direction:column;gap:2px}
+.fam-n:empty{display:none}.fam-n{font-family:var(--font-mono);font-size:11px;padding:1px 6px;border-radius:99px;background:var(--field);margin-left:4px}.fam-n.bad{background:var(--danger-soft);color:var(--danger)}
+.scn .quote{font-style:italic;color:var(--muted);font-size:12.5px}
+.scn input[readonly]{font-family:var(--font-mono);font-size:11.5px;min-width:0;flex:1}
+html.play #steps,html.play #fab,html.play [data-rename],html.play #b-scen,html.play #b-more,html.play [data-tab="rules"],html.play #ga-toggle,html.play #ga-form,html.play #g-card .fields,html.play [data-gact="remove"]{display:none!important}
+html.play #p-conf{pointer-events:none}
 .scn-lock{font-size:11.5px;color:var(--muted);font-weight:600}
 .scn-cf{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--field)}
 .scn-cf p{margin:0;font-size:12.5px}
@@ -558,6 +563,14 @@ button.linkish{background:none;border:0;min-height:0;padding:0;color:var(--muted
       <div class="menu-wrap">
         <button type="button" id="b-scen" aria-expanded="false" aria-controls="scen">Scenarios</button>
         <div class="pop scen" id="scen" hidden></div>
+      </div>
+      <div class="menu-wrap" id="fam-wrap" hidden>
+        <button type="button" id="b-fam" aria-expanded="false" aria-controls="fam">Family<span class="fam-n" id="fam-n"></span></button>
+        <div class="pop scen" id="fam" hidden></div>
+      </div>
+      <div class="menu-wrap" id="play-wrap" hidden>
+        <button type="button" class="primary" id="b-propose" aria-expanded="false" aria-controls="propose">Send proposal</button>
+        <div class="pop scen" id="propose" hidden></div>
       </div>
       <div class="menu-wrap">
         <button type="button" class="primary" id="b-change" aria-expanded="false" aria-controls="change">Make a change</button>
@@ -1263,7 +1276,7 @@ const ui = {sel: new Set(), view: {x:-11, y:-4.6, w:35.5, h:24.6}, tab: "chart",
 const hist = {past: [], future: []};
 const snap = () => JSON.stringify(S, (k, v) => k === "scenarios" ? undefined : v);
 let saveT;
-function persist(){ if (RO()) return; S.savedAt = Date.now(); scheduleCloud(); if (Sync) Sync.schedule(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(STORAGE_KEY, snap()); } catch (e) {} }, 150); }
+function persist(){ if (RO()) return; if (Play && Play.on) return Play.save(); S.savedAt = Date.now(); scheduleCloud(); if (Sync) Sync.schedule(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(STORAGE_KEY, snap()); } catch (e) {} }, 150); }
 function pushHist(before){ hist.past.push(before); if (hist.past.length > 150) hist.past.shift(); hist.future = []; }
 function commit(fn){ const before = snap(); fn(S); Domain.sanitize(S); pushHist(before); persist(); renderEditor(); }
 function undo(){ if (!hist.past.length) return toast("Nothing to undo"); hist.future.push(snap()); const sc = S.scenarios; S = JSON.parse(hist.past.pop()); S.scenarios = sc || []; afterSwap(); }
@@ -1344,7 +1357,7 @@ function selectionSvg(view){
   const hs = view.w / 80; let o = "";
   els.forEach(el => { const s = Geo.size(el), pad = el.type === "table" ? .62 : .12;
     o += `<g transform="translate(${el.x} ${el.y}) rotate(${el.rot || 0})" pointer-events="none"><rect x="${-s.w/2-pad}" y="${-s.h/2-pad}" width="${s.w+pad*2}" height="${s.h+pad*2}" fill="none" style="stroke:var(--sel)" stroke-width="${hs*.18}" stroke-dasharray="${hs*.6} ${hs*.4}"/></g>`; });
-  if (els.length === 1 && !els[0].locked) {
+  if (els.length === 1 && !els[0].locked && !Play.on) {
     const el = els[0], s = Geo.size(el), pad = el.type === "table" ? .62 : .12, top = -s.h/2 - pad;
     o += `<g transform="translate(${el.x} ${el.y}) rotate(${el.rot || 0})"><line x1="0" y1="${top}" x2="0" y2="${top - hs*2.4}" style="stroke:var(--sel)" stroke-width="${hs*.15}" pointer-events="none"/><circle data-handle="rotate" cx="0" cy="${top - hs*2.4}" r="${hs*.8}" style="fill:var(--panel);stroke:var(--sel)" stroke-width="${hs*.2}"/>`;
     if (el.type !== "table") o += `<rect data-handle="resize" x="${s.w/2+pad-hs*.75}" y="${s.h/2+pad-hs*.75}" width="${hs*1.5}" height="${hs*1.5}" rx="${hs*.2}" style="fill:var(--panel);stroke:var(--sel)" stroke-width="${hs*.2}"/>`;
@@ -1373,7 +1386,7 @@ function canEnter(n){
 }
 function go(n){ const why = canEnter(n); if (why) return toast(why); S.step = n; persist(); closePops(); renderShell(); window.scrollTo(0, 0); }
 function renderShell(){
-  if (renderReviewShell()) return;
+  if (renderPlayShell() || renderReviewShell()) return;
   $("#rtools").hidden = true; $("#review-empty").hidden = true; $("#steps").hidden = false; $("#brand-eb").textContent = "";
   const n = S.step;
   $("#steps").innerHTML = STEPS.map((name, i) => { const k = i + 1, done = k < n || (k === 1 && S.guests.length) || (k === 2 && S.rules.length && n > 2) || (k === 3 && S.venueDone);
@@ -1547,6 +1560,7 @@ function renderLegend(){
 const field = (label, html, full) => `<label class="field${full ? " full" : ""}"><span>${label}</span>${html}</label>`;
 function renderInspector(){
   if (RO()) return renderReviewCard();
+  if (Play.on) return renderPlayCard();
   const box = $("#insp"), els = selEls();
   if (!els.length) { box.hidden = true; return; }
   box.hidden = false;
@@ -1661,7 +1675,7 @@ function renderRules(chk){
 
 let toastT; function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2800); }
 function showErr(sel, msg){ const e = $(sel); e.textContent = msg || ""; e.hidden = !msg; }
-function closePops(except){ [["#palette", "#fab"], ["#legend", "#v-key"], ["#more", "#b-more"], ["#change", "#b-change"], ["#scen", "#b-scen"]].forEach(([p, b]) => { if (p === except) return; $(p).hidden = true; $(b).setAttribute("aria-expanded", "false"); }); }
+function closePops(except){ [["#palette", "#fab"], ["#legend", "#v-key"], ["#more", "#b-more"], ["#change", "#b-change"], ["#scen", "#b-scen"], ["#fam", "#b-fam"], ["#propose", "#b-propose"]].forEach(([p, b]) => { if (p === except) return; $(p).hidden = true; $(b).setAttribute("aria-expanded", "false"); }); }
 function togglePop(p, b){ const open = $(p).hidden; closePops(p); $(p).hidden = !open; $(b).setAttribute("aria-expanded", String(open)); }
 
 /* =====================================================================
@@ -1722,12 +1736,13 @@ function focusGuest(gid, from){
     const row = $(`#chart-list [data-guest="${gid}"]`); if (row) row.scrollIntoView({block: "center", behavior: "smooth"}); const gr = $(`#g-list [data-guest="${gid}"]`); if (gr) gr.scrollIntoView({block: "nearest", behavior: "smooth"}); }
 }
 function addElement(type, shape, p){
+  if (Play.on) return;
   let el; commit(() => { el = makeEl(type, shape, p); if (TYPES[type].back) S.elements.unshift(el); else S.elements.push(el); ui.sel = new Set([el.id]); });
   closePops(); toast(`Added ${el.label}. Drag it into place.`);
 }
-function duplicateSel(){ const els = selEls(); if (!els.length) return;
+function duplicateSel(){ const els = selEls(); if (!els.length || Play.on) return;
   commit(() => { const ids = []; els.forEach(el => { const c = JSON.parse(JSON.stringify(el)); c.id = uid(); c.x = r2(c.x + 1); c.y = r2(c.y + 1); c.locked = false; if (c.type === "table") { c.label = nextTableName(); c.anchor = false; } S.elements.push(c); ids.push(c.id); }); ui.sel = new Set(ids); }); }
-function deleteSel(){ const els = selEls(); if (!els.length) return; const ids = new Set(els.map(e => e.id)); ui.sel.clear();
+function deleteSel(){ const els = selEls(); if (!els.length || Play.on) return; const ids = new Set(els.map(e => e.id)); ui.sel.clear();
   commit(() => { S.elements = S.elements.filter(e => !ids.has(e.id)); }); toast(`Deleted ${els.length === 1 ? els[0].label : els.length + " items"}. Undo brings it back.`); }
 function dropGuest(gid, target){
   if (target.dataset.drop === "pool") { if (S.seating[gid]) commit(() => { delete S.seating[gid]; }); return; }
@@ -1795,14 +1810,14 @@ plan.addEventListener("pointerdown", e => {
   if (e.button > 0) return; closePops();
   if (RO()) { e.preventDefault(); const ch = e.target.closest("[data-cg]"); if (ch) { focusGuest(ch.dataset.cg, "canvas"); showTip(e, ch); return; } const tg = e.target.closest("[data-id]"); if (tg) revealTable(tg.dataset.id); drag = {kind: "pan", cx: e.clientX, cy: e.clientY, view: {...ui.view}, k: pxToWorld()}; return; }
   const hd = e.target.closest("[data-handle]");
-  if (hd) { const el = selOne(); if (!el) return; e.preventDefault(); drag = {kind: hd.dataset.handle, el, before: snap(), changed: false}; return; }
+  if (hd) { const el = selOne(); if (!el || Play.on) return; e.preventDefault(); drag = {kind: hd.dataset.handle, el, before: snap(), changed: false}; return; }
   const chair = e.target.closest("[data-cg]");
   if (chair) { e.preventDefault(); const g = guestById(chair.dataset.cg); drag = {kind: "guest", id: g.id, sx: e.clientX, sy: e.clientY, moved: false, label: g.name, from: "canvas"}; if (e.pointerType !== "mouse") showTip(e, chair); return; }
   const g = e.target.closest("[data-id]");
   if (g) {
     e.preventDefault(); const id = g.dataset.id;
     if (e.shiftKey || e.metaKey || e.ctrlKey) { ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id); } else if (!ui.sel.has(id)) ui.sel = new Set([id]);
-    drag = {kind: "move", start: worldPt(e), orig: selEls().filter(x => !x.locked).map(m => ({m, x: m.x, y: m.y})), before: snap(), changed: false};
+    drag = {kind: "move", start: worldPt(e), orig: selEls().filter(x => !x.locked && !Play.on).map(m => ({m, x: m.x, y: m.y})), before: snap(), changed: false};
     renderPlan(); renderInspector(); revealTable(id); return;
   }
   e.preventDefault();
@@ -1861,6 +1876,7 @@ document.addEventListener("keydown", e => {
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   if (mod && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === "y") { e.preventDefault(); redo(); return; }
+  if (Play.on) return;   /* playground: seats only, no table edits from the keyboard */
   if (mod && k === "d") { e.preventDefault(); duplicateSel(); return; }
   if (!ui.sel.size) return;
   if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteSel(); return; }
@@ -1869,7 +1885,7 @@ document.addEventListener("keydown", e => {
   if (arrows[e.key]) { e.preventDefault(); const st = e.shiftKey ? 1 : .1, [dx, dy] = arrows[e.key]; commit(() => selEls().filter(x => !x.locked).forEach(el => { el.x = r2(el.x + dx * st); el.y = r2(el.y + dy * st); })); }
 });
 document.addEventListener("click", e => {
-  if (!e.target.closest(".pop") && !e.target.closest("#fab,#v-key,#b-more,#b-change,#b-scen")) closePops();
+  if (!e.target.closest(".pop") && !e.target.closest("#fab,#v-key,#b-more,#b-change,#b-scen,#b-fam,#b-propose")) closePops();
   const sg = e.target.closest("[data-step-go]"); if (sg) go(+sg.dataset.stepGo);
   const gg = e.target.closest("[data-go]"); if (gg) go(+gg.dataset.go);
 });
@@ -2636,6 +2652,7 @@ function showCloudNote(){
 function renderSave(){
   const el = $("#save-pill"); if (!el) return;
   if (RO()) { el.textContent = ""; return; }
+  if (Play && Play.on) { el.textContent = Play.ready ? "Playground: your moves stay on this device" : ""; el.title = ""; return; }
   if (Sync && Sync.on()) { el.textContent = Sync.label(); el.title = Sync.lastAt ? `Last synced change ${new Date(Sync.lastAt).toLocaleString()}` : ""; return; }
   const m = !Share.db || !Share.me ? "Saved in this browser" : {pending: "Saving\u2026", saving: "Saving\u2026", error: "Saved in this browser only. Couldn't reach your account", saved: "Saved to your account"}[Cloud.state] || "Saves to your account as you go";
   el.textContent = m; el.title = Cloud.at ? `Last saved ${new Date(Cloud.at).toLocaleString()}` : "";
@@ -2739,8 +2756,8 @@ Domain.metrics = function(s, lim){
     broken: chk.status.filter(x => x === "broken").length, crowded: Object.keys(chk.crowded).length, lim: chk.lim, lonely: chk.lonely.size, split, vips: vips.length, vipFront};
 };
 const metricLine = m => `${m.seated}/${m.guests} seated, ${m.broken} broken, ${m.split} circle${m.split === 1 ? "" : "s"} split${m.crowded ? `, ${m.crowded} table${m.crowded > 1 ? "s" : ""} over ${m.lim} subgroups` : ""}`;
-function scenDocById(id){ if (id === "current") return scenarioDoc(); const sc = (S.scenarios || []).find(x => x.id === id); return sc ? sc.doc : null; }
-function scenName(id){ if (id === "current") return "Current plan"; const sc = (S.scenarios || []).find(x => x.id === id); return sc ? sc.name : "?"; }
+function scenDocById(id){ if (id === "current") return scenarioDoc(); if (String(id).startsWith("p:")) return Family.doc(id.slice(2)); const sc = (S.scenarios || []).find(x => x.id === id); return sc ? sc.doc : null; }
+function scenName(id){ if (id === "current") return "Current plan"; if (String(id).startsWith("p:")) return Family.name(id.slice(2)); const sc = (S.scenarios || []).find(x => x.id === id); return sc ? sc.name : "?"; }
 function renderScen(){
   const list = S.scenarios || [], next = `Option ${String.fromCharCode(65 + Math.min(list.length, 25))}`;
   let h = `<div><strong>Scenarios</strong><p class="hint">Save this layout and seating, try something different, then compare them side by side.</p></div>
@@ -2753,7 +2770,7 @@ function renderScen(){
       const cf = asking ? `<div class="scn-cf"><p>This scenario is locked. To unlock it, type <strong>${SCEN_WORD}</strong> in capital letters.</p>
         <div class="row" style="flex-wrap:nowrap;gap:4px"><input id="sc-cf-in" autocomplete="off" spellcheck="false" aria-label="Type ${SCEN_WORD} to unlock"><button type="button" class="sm primary" data-scok="${sc.id}" disabled>Unlock</button><button type="button" class="sm" data-sccancel="1">Cancel</button></div></div>` : "";
       return `<div class="scn"><div class="scn-t"><strong>${esc(sc.name)}</strong>${locked ? `<span class="scn-lock">Locked</span>` : ""}<span class="hint">Saved ${ago(sc.savedAt)}, ${metricLine(m)}</span></div>
-        <div class="row" style="gap:4px"><button type="button" class="sm" data-sccmp="${sc.id}">Compare</button><button type="button" class="sm" data-scopen="${sc.id}">Open</button>${act}</div>${cf}</div>`; }).join("") + `</div>`;
+        <div class="row" style="gap:4px"><button type="button" class="sm" data-sccmp="${sc.id}">Compare</button><button type="button" class="sm" data-scopen="${sc.id}">Open</button>${Family.can() ? `<button type="button" class="sm" data-scbranch="${sc.id}" title="Make a playground copy that family can rearrange and send back as a proposal">Share with family</button>` : ""}${act}</div>${cf}</div>`; }).join("") + `</div>`;
     if (list.length >= 2) h += `<button type="button" id="sc-cmp2">Compare two saved scenarios</button>`;
   } else h += `<p class="hint">No scenarios yet. Save one now, then rearrange and save another.</p>`;
   $("#scen").innerHTML = h;
@@ -2766,8 +2783,9 @@ function saveScenario(){
   toast(`Saved and locked "${name}". Keep editing, then compare it with the new layout.`);
 }
 function openScenario(id){
-  const sc = (S.scenarios || []).find(x => x.id === id); if (!sc) return;
-  const d = JSON.parse(JSON.stringify(sc.doc));
+  const src = id !== "current" && scenDocById(id); if (!src) return;
+  const sc = {name: scenName(id)}, d = JSON.parse(JSON.stringify(src));
+  if (String(id).startsWith("p:")) Family.mark(id.slice(2), "used");
   commit(() => { ["elements", "groups", "guests", "rules", "seating", "venue", "backdrop", "settings"].forEach(k => { if (k in d) S[k] = d[k]; else if (k === "backdrop") S.backdrop = null; }); });
   ui.sel.clear(); ui.focus = null; closeCompare(); closePops(); fitView();
   toast(`Opened "${sc.name}". Undo goes back to what you had.`);
@@ -2778,7 +2796,8 @@ function openCompare(a, b){ cmp.a = a; cmp.b = b; closePops(); $("#compare").hid
 function closeCompare(){ $("#compare").hidden = true; document.body.classList.remove("cmp-open"); }
 function renderCompare(){
   const A = scenDocById(cmp.a), B = scenDocById(cmp.b); if (!A || !B) return closeCompare();
-  const opts = sel => `<option value="current"${sel === "current" ? " selected" : ""}>Current plan</option>` + (S.scenarios || []).map(sc => `<option value="${sc.id}"${sel === sc.id ? " selected" : ""}>${esc(sc.name)}</option>`).join("");
+  const opts = sel => `<option value="current"${sel === "current" ? " selected" : ""}>Current plan</option>` + (S.scenarios || []).map(sc => `<option value="${sc.id}"${sel === sc.id ? " selected" : ""}>${esc(sc.name)}</option>`).join("")
+    + Family.props.filter(p => Family.docs[p.branch_id]).map(p => `<option value="p:${p.id}"${sel === "p:" + p.id ? " selected" : ""}>${esc(Family.name(p.id))}</option>`).join("");
   $("#cmp-a").innerHTML = opts(cmp.a); $("#cmp-b").innerHTML = opts(cmp.b);
   const lim = Domain.subLimit(S), ma = Domain.metrics(A, lim), mb = Domain.metrics(B, lim);
   const rows = [["Guests seated", m => `${m.seated} of ${m.guests}`, m => m.seated, "high"], ["Rules broken", m => m.broken, m => m.broken, "low"],
@@ -2806,6 +2825,7 @@ $("#scen").addEventListener("click", e => {
   if (e.target.id === "sc-cmp2") { const l = S.scenarios.slice().sort((a, b) => b.savedAt - a.savedAt); return openCompare(l[1].id, l[0].id); }
   const c = e.target.closest("[data-sccmp]"); if (c) return openCompare(c.dataset.sccmp, "current");
   const o = e.target.closest("[data-scopen]"); if (o) return openScenario(o.dataset.scopen);
+  const br = e.target.closest("[data-scbranch]"); if (br) { const sc = (S.scenarios || []).find(x => x.id === br.dataset.scbranch); if (sc) Family.create(sc, br); return; }
   const ul = e.target.closest("[data-scunlock]"); if (ul) { scenAsk = ul.dataset.scunlock; renderScen(); setTimeout(() => { const i = $("#sc-cf-in"); if (i) i.focus(); }, 0); return; }
   if (e.target.closest("[data-sccancel]")) { scenAsk = null; return renderScen(); }
   const ok = e.target.closest("[data-scok]");
@@ -2850,7 +2870,7 @@ var Sync = {
   on(){ return !!this.sb; },
   init(){
     const C = window.SEATPLAN_CONFIG || {};
-    if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY || !C.PLAN_ID || RO()) return;
+    if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY || !C.PLAN_ID || RO() || Play.on) return;
     if (!window.supabase || typeof window.supabase.createClient !== "function") { toast("Couldn't load online sync. Your changes save in this browser."); return; }
     this.plan = String(C.PLAN_ID);
     this.sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit"}});
@@ -2871,7 +2891,7 @@ var Sync = {
   onAuth(ev, session){
     const u = session && session.user;
     if (!u) {
-      const was = !!this.user; this.user = null; this.unsubscribe();
+      const was = !!this.user; this.user = null; this.unsubscribe(); Family.reset();
       if (!this.local && this.member) this.showGate(was ? "You've been signed out. Sign in again to keep syncing." : "");
       renderSave(); renderAcct(); return;
     }
@@ -2879,7 +2899,7 @@ var Sync = {
     this.user = u; this.email = String(u.email || "").toLowerCase(); this.member = true; this.local = false;
     try { sessionStorage.removeItem(SYNC_LOCAL); } catch (e) {}
     this.hideGate(); renderAcct(); renderSave();
-    this.pull(); this.subscribe();
+    this.pull(); this.subscribe(); Family.refresh(); Family.subscribe();
   },
   /* sign-in screen: covers the whole app so nobody sees guest names before signing in */
   showGate(msg){
@@ -2911,7 +2931,7 @@ var Sync = {
     try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(SYNC_KEY); sessionStorage.removeItem(SYNC_LOCAL); } catch (e) {}
     clearTimeout(this.t); clearTimeout(this.cacheT); clearTimeout(this.retryT); clearTimeout(saveT);
     Object.assign(this, {user: null, rev: 0, dirty: false, fresh: true, noScen: true, state: "", conflict: null, offer: false, declined: false, local: false});
-    this.unsubscribe(); this.hideNote();
+    this.unsubscribe(); this.hideNote(); Family.reset();
     S = emptyDoc(); hist.past = []; hist.future = []; ui.sel.clear(); ui.focus = null; ui.guest = null; closeCompare();
     renderShell(); this.showGate(); renderAcct(); renderSave();
   },
@@ -3026,7 +3046,7 @@ var Sync = {
     else if (this.offer) { this.offer = false; this.declined = true; this.hideNote(); renderSave(); }
   },
   notMember(){
-    const em = this.email; this.member = false; this.user = null; this.unsubscribe();
+    const em = this.email; this.member = false; this.user = null; this.unsubscribe(); Family.reset();
     try { this.sb.auth.signOut({scope: "local"}); } catch (e) {}
     this.showGate(`${em} isn't on this plan. Sign in with the email the plan was shared with.`); renderSave(); renderAcct();
   },
@@ -3120,9 +3140,259 @@ $("#ld-start").addEventListener("click", () => { Sync.hideGate(); const f = $("#
 $("#ld-open").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { if (loadLayoutText(String(rd.result))) Sync.hideGate(); }; rd.readAsText(f); e.target.value = ""; });
 
 /* =====================================================================
+   15c. FAMILY PLAYGROUNDS. The couple branches a scenario into a frozen
+        copy and sends family a secret link (#b=<token>). Family open it
+        as a playground: they can move guests between seats and tables
+        only, then send their seating back as a proposal. Proposals show
+        up in the couple's Family menu to compare, use or save.
+        Database: supabase/branches.sql. Guest and rule notes are left
+        out of the copy. Playground cache in the family member's browser:
+        seaside-play-v1 = {token, name, at, base, seating, author, sent}
+   ===================================================================== */
+const PLAY_KEY = "seaside-play-v1";
+const playToken = () => { const m = /[#&]b=([A-Za-z0-9_-]{24,64})/.exec(location.hash); return m ? m[1] : ""; };
+const newToken = () => { const a = new Uint8Array(24); crypto.getRandomValues(a); return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const noTable = e => /does not exist|PGRST20[25]|42P01|42883|schema cache/i.test(String((e && (e.message || e.code)) || ""));
+function openPop(p, b){ closePops(p); $(p).hidden = false; $(b).setAttribute("aria-expanded", "true"); }
+
+var Play = {
+  on: false, token: "", sb: null, ready: false, msg: null, name: "", at: "", base: null, author: "", note: "", sent: [], saveT: null,
+  init(){
+    this.token = playToken(); if (!this.token) return;
+    this.on = true; document.documentElement.classList.add("play");
+    S = emptyDoc(); hist.past = []; hist.future = []; if (ui.tab === "rules") ui.tab = "chart";   /* never show this browser's own plan here */
+    let c = null; try { c = JSON.parse(localStorage.getItem(PLAY_KEY) || "null"); } catch (e) {}
+    if (c) this.author = c.author || "";
+    if (c && c.token === this.token && c.base && Domain.valid(c.base)) { this.sent = c.sent || []; this.use(c.name, c.at, c.base, c.seating); }
+    const C = window.SEATPLAN_CONFIG || {};
+    if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY || !window.supabase || typeof window.supabase.createClient !== "function") {
+      if (!this.ready) this.fail("Couldn't open the playground", "Check your internet connection, then open the link again."); return; }
+    this.sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, {auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false}});
+    if (this.ready) this.welcome();
+    this.fetch();
+  },
+  async fetch(){
+    try {
+      const {data, error} = await this.sb.rpc("branch_open", {p_token: this.token});
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row || !row.doc || !Domain.valid(row.doc)) return this.fail("This playground is closed", "The couple switched this link off. Ask them for a new one if you'd like to suggest changes.");
+      const keep = this.ready && this.at === row.created_at;
+      this.use(row.name, row.created_at, row.doc, keep ? S.seating : null);
+      if (!keep) { hist.past = []; hist.future = []; this.sent = []; }
+      this.store(); renderShell(); renderSave();
+      if (!keep) { fitView(); this.welcome(); }
+    } catch (e) {
+      if (!this.ready) this.fail("Couldn't open the playground", navigator.onLine ? "Something went wrong. Reload the page to try again." : "You're offline. Connect to the internet, then reload.");
+    }
+  },
+  use(name, at, doc, seating){
+    const b = JSON.parse(JSON.stringify(doc)); Domain.sanitize(b); b.step = 4; b.venueDone = true; b.scenarios = [];
+    this.name = String(name || "the plan"); this.at = at; this.base = b; this.ready = true; this.msg = null;
+    const s = JSON.parse(JSON.stringify(b)); if (seating) s.seating = JSON.parse(JSON.stringify(seating)); Domain.sanitize(s); S = s;
+  },
+  fail(title, lead){ this.ready = false; this.base = null; this.msg = {title, lead}; S = emptyDoc(); $("#cloud-note").hidden = true; renderShell(); renderSave(); },
+  /* persist() lands here: keep the seat changes, put everything else back the way the couple shared it */
+  save(){
+    if (!this.base) return;
+    const s = JSON.parse(JSON.stringify(this.base)); s.seating = S.seating; Domain.sanitize(s); S = s;
+    clearTimeout(this.saveT); this.saveT = setTimeout(() => this.store(), 150);
+    if (!$("#propose").hidden) this.renderPropose();
+  },
+  store(){ if (!this.base) return; try { localStorage.setItem(PLAY_KEY, JSON.stringify({token: this.token, name: this.name, at: this.at, base: this.base, seating: S.seating, author: this.author, sent: this.sent})); } catch (e) {} },
+  moved(){ return this.base ? Changes.diff(this.base, S).length : 0; },
+  welcome(){
+    $("#cloud-note-t").textContent = `This is your own copy of the couple's "${this.name}" layout. Drag guests to other chairs or tables, then send your idea to the couple. Nothing you do here changes their plan.`;
+    $("#cloud-load").textContent = "Send proposal"; $("#cloud-dismiss").textContent = "Got it"; $("#cloud-note").hidden = false;
+  },
+  renderPropose(){
+    const n = this.moved();
+    let h = `<div><strong>Send your proposal</strong><p class="hint">The couple sees your seating next to theirs, with everyone you moved. They decide what to keep.</p></div>
+      <p class="note ${n ? "ok" : "warn"}">${n ? `You've moved ${n} guest${n === 1 ? "" : "s"}.` : "You haven't moved anyone yet. Drag a guest onto another chair first."}</p>
+      <label class="field"><span>Your name</span><input id="pp-name" maxlength="60" value="${esc(this.author)}" placeholder="Auntie May" autocomplete="name"></label>
+      <label class="field"><span>Note for the couple (optional)</span><textarea id="pp-note" maxlength="1000" style="min-height:70px" placeholder="Grandpa hears better on his left, so I moved him next to Uncle Lim.">${esc(this.note)}</textarea></label>
+      <div class="row"><button type="button" class="primary" id="pp-send"${n ? "" : " disabled"}>Send to the couple</button><button type="button" id="pp-reset"${n ? "" : " disabled"}>Start again</button></div><p class="err" id="pp-err" hidden></p>`;
+    if (this.sent.length) h += `<p class="eyebrow">Sent from this device</p>` + this.sent.slice().reverse().map(x => `<p class="hint">${ago(x.at)}: ${x.moved} guest${x.moved === 1 ? "" : "s"} moved${x.note ? `, \u201C${esc(x.note.slice(0, 80))}${x.note.length > 80 ? "\u2026" : ""}\u201D` : ""}</p>`).join("");
+    $("#propose").innerHTML = h;
+  },
+  openPropose(){ this.renderPropose(); openPop("#propose", "#b-propose"); setTimeout(() => { const i = $(this.author ? "#pp-note" : "#pp-name"); if (i) i.focus(); }, 0); },
+  async send(){
+    const name = $("#pp-name").value.trim(), note = $("#pp-note").value.trim(), n = this.moved();
+    if (!n) return;
+    if (!name) return showErr("#pp-err", "Add your name so the couple knows who it's from.");
+    if (!navigator.onLine) return showErr("#pp-err", "You're offline. Your moves are saved on this device, so send them once you're back online.");
+    const b = $("#pp-send"); b.disabled = true; b.textContent = "Sending\u2026";
+    try {
+      const {error} = await this.sb.rpc("branch_submit", {p_token: this.token, p_author: name, p_note: note, p_seating: S.seating});
+      if (error) throw error;
+      this.author = name; this.note = ""; this.sent.push({at: Date.now(), moved: n, note}); this.store(); this.renderPropose();
+      toast("Sent. The couple will see your proposal.");
+    } catch (e) {
+      const m = String((e && (e.message || e.code)) || "");
+      showErr("#pp-err", /closed|P0002/.test(m) ? "The couple closed this playground, so it can't take proposals any more." : /too many|54000/.test(m) ? "This playground has too many proposals. Ask the couple to clear some." : "Couldn't send it. Check your connection and try again.");
+      b.disabled = false; b.textContent = "Send to the couple";
+    }
+  },
+  reset(){ if (!this.base) return; commit(() => { S.seating = JSON.parse(JSON.stringify(this.base.seating)); }); ui.focus = null; toast("Back to the couple's seating. Undo brings your moves back."); }
+};
+function renderPlayShell(){
+  if (!Play.on) return false;
+  const ready = Play.ready;
+  $("#steps").hidden = true; $("#rtools").hidden = true; $("#brand-eb").textContent = "Family playground";
+  $$(".wz").forEach(s => s.hidden = true);
+  $("#review-empty").hidden = ready; $("#editor").hidden = !ready; $("#tools").hidden = !ready; $("#play-wrap").hidden = !ready;
+  $("#shell").classList.toggle("mode-editor", ready);
+  if (!ready) {
+    $("#review-empty .eyebrow").textContent = "Family playground";
+    $("#re-title").textContent = Play.msg ? Play.msg.title : "Opening the playground\u2026"; $("#re-lead").textContent = Play.msg ? Play.msg.lead : "";
+    return true;
+  }
+  S.step = 4; renderEditor(); return true;
+}
+function renderPlayCard(){
+  const box = $("#insp"), el = selOne();
+  if (!el || el.type !== "table") { box.hidden = true; return; }
+  const filled = Domain.seatMap(S, el).filter(Boolean).length; box.hidden = false;
+  box.innerHTML = `<div class="insp compact"><div class="row between"><div class="ih"><strong>${esc(el.label)}</strong><span class="hint">${filled}/${el.seats} seated</span></div><button type="button" class="x" data-act="close" aria-label="Close">\u00D7</button></div>
+    <div class="row acts"><button type="button" data-act="seats">Who's here</button><button type="button" data-act="swapt">Swap guests</button>${filled ? `<button type="button" data-act="cleart">Clear seats</button>` : ""}</div></div>`;
+}
+
+/* the couple's side: playground links and the proposals that come back */
+var Family = {
+  branches: [], props: [], docs: {}, ready: false, error: "", busy: false, again: false, channel: null,
+  can(){ return Sync.on() && !Play.on; },
+  reset(){ Object.assign(this, {branches: [], props: [], docs: {}, ready: false, error: ""}); this.unsubscribe(); this.render(); },
+  async refresh(){
+    if (!this.can() || !Sync.user || !Sync.member) return this.render();
+    if (this.busy) { this.again = true; return; }
+    this.busy = true;
+    try {
+      const br = await Sync.sb.from("branches").select("id, token, name, active, created_at").eq("plan_id", Sync.plan).order("created_at", {ascending: false});
+      if (br.error) throw br.error;
+      const ids = (br.data || []).map(b => b.id);
+      const pr = ids.length ? await Sync.sb.from("proposals").select("id, branch_id, author, note, seating, status, created_at").in("branch_id", ids).order("created_at", {ascending: false}).limit(200) : {data: []};
+      if (pr.error) throw pr.error;
+      this.branches = br.data || []; this.props = pr.data || [];
+      const need = [...new Set(this.props.map(p => p.branch_id))].filter(id => !this.docs[id]);
+      if (need.length) { const d = await Sync.sb.from("branches").select("id, doc").in("id", need); if (d.error) throw d.error; (d.data || []).forEach(r => { if (r.doc && Domain.valid(r.doc)) this.docs[r.id] = r.doc; }); }
+      this.ready = true; this.error = "";
+    } catch (e) { this.error = noTable(e) ? "setup" : "net"; }
+    this.busy = false; this.render();
+    if (this.again) { this.again = false; this.refresh(); }
+  },
+  branch(id){ return this.branches.find(b => b.id === id); },
+  prop(id){ return this.props.find(p => p.id === id); },
+  /* your current plan with the playground's tables and the proposal's seats. Guests, groups, rules and notes stay yours */
+  doc(pid){
+    const p = this.prop(pid), bd = p && this.docs[p.branch_id]; if (!bd) return null;
+    const d = scenarioDoc(); d.elements = JSON.parse(JSON.stringify(bd.elements)); d.venue = JSON.parse(JSON.stringify(bd.venue || d.venue)); d.backdrop = bd.backdrop || null;
+    d.seating = JSON.parse(JSON.stringify(p.seating || {})); Domain.sanitize(d); delete d.scenarios; delete d.candidates; delete d.unmatched; return d;
+  },
+  name(pid){ const p = this.prop(pid); return p ? `${p.author}'s proposal` : "Proposal"; },
+  async create(sc, btn){
+    if (!Sync.user) return toast("Sign in first to share a playground with family.");
+    const doc = JSON.parse(JSON.stringify(sc.doc)); ["scenarios", "importText", "candidates", "unmatched"].forEach(k => delete doc[k]);
+    doc.guests.forEach(g => { g.notes = ""; }); doc.rules.forEach(r => { r.note = ""; }); doc.step = 4; doc.venueDone = true;
+    if (btn) { btn.disabled = true; btn.textContent = "Sharing\u2026"; }
+    try {
+      const {data, error} = await Sync.sb.from("branches").insert({plan_id: Sync.plan, token: newToken(), name: sc.name, doc, created_by: Sync.email}).select("id, token, name, active, created_at").single();
+      if (error) throw error;
+      this.branches.unshift(data); this.ready = true; this.error = ""; this.open();
+      toast(`Made a family playground from "${sc.name}". Copy the link and send it.`);
+    } catch (e) {
+      toast(noTable(e) ? "Family sharing isn't set up in Supabase yet. Run supabase/branches.sql first." : "Couldn't make the playground. Check your connection and try again.");
+      if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Share with family"; }
+    }
+  },
+  link(b){ return location.origin + location.pathname + "#b=" + b.token; },
+  async write(q, fail){ try { const {error} = await q; if (error) throw error; } catch (e) { toast(fail); } this.refresh(); },
+  setActive(id, on){ const b = this.branch(id); if (b) b.active = on; this.render(); return this.write(Sync.sb.from("branches").update({active: on}).eq("id", id), "Couldn't change the link. Try again."); },
+  removeBranch(id){ this.branches = this.branches.filter(b => b.id !== id); this.props = this.props.filter(p => p.branch_id !== id); this.render(); return this.write(Sync.sb.from("branches").delete().eq("id", id), "Couldn't delete the playground. Try again."); },
+  removeProp(id){ this.props = this.props.filter(p => p.id !== id); this.render(); return this.write(Sync.sb.from("proposals").delete().eq("id", id), "Couldn't delete the proposal. Try again."); },
+  mark(pid, status){ const p = this.prop(pid); if (!p || p.status === status || (status === "seen" && p.status !== "new")) return; p.status = status; this.render(); Sync.sb.from("proposals").update({status}).eq("id", pid).then(() => {}, () => {}); },
+  saveAsScenario(pid){
+    const p = this.prop(pid), d = this.doc(pid); if (!d) return;
+    const list = S.scenarios || (S.scenarios = []);
+    if (list.length >= SCEN_MAX) return toast(`You can keep up to ${SCEN_MAX} scenarios. Delete one first.`);
+    const base = `${p.author}'s idea`.slice(0, 36); let name = base, k = 2;
+    while (list.some(x => x.name.toLowerCase() === name.toLowerCase())) name = `${base} ${k++}`;
+    list.push({id: uid(), name, savedAt: Date.now(), locked: true, doc: d}); persist(); this.mark(pid, "saved");
+    toast(`Saved and locked "${name}" in Scenarios.`);
+  },
+  subscribe(){
+    if (this.channel || !Sync.user) return;
+    this.channel = Sync.sb.channel("proposals-" + Sync.plan).on("postgres_changes", {event: "INSERT", schema: "public", table: "proposals"}, () => this.refresh()).subscribe();
+  },
+  unsubscribe(){ if (this.channel) { try { Sync.sb.removeChannel(this.channel); } catch (e) {} this.channel = null; } },
+  open(){ this.renderPop(); openPop("#fam", "#b-fam"); },
+  render(){
+    const w = $("#fam-wrap"); if (!w) return;
+    w.hidden = !(this.can() && Sync.user);
+    const n = this.props.filter(p => p.status === "new").length, c = $("#fam-n");
+    c.textContent = n || ""; c.className = "fam-n" + (n ? " bad" : ""); $("#b-fam").setAttribute("aria-label", n ? `Family, ${n} new proposal${n === 1 ? "" : "s"}` : "Family");
+    if (!$("#fam").hidden) this.renderPop();
+  },
+  renderPop(){
+    let h = `<div><strong>Family playgrounds</strong><p class="hint">Pick a scenario under Scenarios and choose Share with family. Family get their own copy where they can move guests between chairs and tables, then send you a proposal. Their moves never touch your plan.</p></div>`;
+    if (this.error === "setup") h += `<p class="note warn">Family sharing isn't set up yet. Run <strong>supabase/branches.sql</strong> in the Supabase SQL editor, then reload this page.</p>`;
+    else if (this.error === "net") h += `<p class="note warn">Couldn't load family proposals. <button type="button" class="sm" id="fam-retry">Try again</button></p>`;
+    else if (!this.ready) h += `<p class="hint">Loading\u2026</p>`;
+    if (this.props.length) {
+      const lim = Domain.subLimit(S);
+      h += `<p class="eyebrow">Proposals</p><div class="scl">` + this.props.map(p => {
+        const b = this.branch(p.branch_id), d = this.doc(p.id), m = d && Domain.metrics(d, lim), off = d ? "" : " disabled";
+        return `<div class="scn"><div class="scn-t"><strong>${esc(p.author)}${p.status === "new" ? ` <span class="badge together">new</span>` : ""}</strong><span class="hint">On ${esc(b ? b.name : "a playground")}, ${ago(Date.parse(p.created_at))}${m ? `. ${metricLine(m)}` : ""}</span>${p.note ? `<span class="quote">\u201C${esc(p.note)}\u201D</span>` : ""}</div>
+          <div class="row" style="gap:4px"><button type="button" class="sm" data-fpcmp="${p.id}"${off}>Compare</button><button type="button" class="sm" data-fpuse="${p.id}"${off}>Use this layout</button><button type="button" class="sm" data-fpsave="${p.id}"${off}>Save as scenario</button><button type="button" class="sm danger" data-fpdel="${p.id}">Delete</button></div></div>`;
+      }).join("") + `</div>`;
+    } else if (this.ready && this.branches.length) h += `<p class="hint">No proposals yet.</p>`;
+    if (this.branches.length) {
+      h += `<p class="eyebrow">Shared links</p><div class="scl">` + this.branches.map(b => {
+        const n = this.props.filter(p => p.branch_id === b.id).length;
+        return `<div class="scn"><div class="scn-t"><strong>${esc(b.name)}</strong><span class="hint">Shared ${ago(Date.parse(b.created_at))}, link ${b.active ? "on" : "off"}, ${n} proposal${n === 1 ? "" : "s"}</span></div>
+          ${b.active ? `<div class="row" style="flex-wrap:nowrap;gap:4px"><input readonly value="${esc(this.link(b))}" aria-label="Link to the ${esc(b.name)} playground" data-fblink="${b.id}"><button type="button" class="sm primary" data-fbcopy="${b.id}">Copy link</button></div>` : ""}
+          <div class="row" style="gap:4px"><button type="button" class="sm" data-fbtoggle="${b.id}">${b.active ? "Turn link off" : "Turn link on"}</button><button type="button" class="sm danger" data-fbdel="${b.id}">Delete</button></div></div>`;
+      }).join("") + `</div>`;
+    } else if (this.ready) h += `<p class="hint">No playgrounds yet.</p>`;
+    h += `<p class="hint">Anyone with a link can see the guest names in that copy, so only send it to people you trust. Guest notes and rule reasons are left out. Turn a link off when you're done.</p>`;
+    $("#fam").innerHTML = h;
+  }
+};
+const armBtn = (b, label) => { if (b.dataset.armed) return true; b.dataset.armed = "1"; const was = b.textContent; b.textContent = label; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = was; } }, 4000); return false; };
+$("#b-fam").addEventListener("click", () => { if ($("#fam").hidden) { Family.open(); Family.refresh(); } else closePops(); });
+$("#fam").addEventListener("click", e => {
+  e.stopPropagation();   /* buttons here re-render the list */
+  if (e.target.id === "fam-retry") return Family.refresh();
+  const t = e.target.closest("button[data-fpcmp],button[data-fpuse],button[data-fpsave],button[data-fpdel],button[data-fbcopy],button[data-fbtoggle],button[data-fbdel]"); if (!t) return;
+  const k = Object.keys(t.dataset).find(x => x.startsWith("fp") || x.startsWith("fb")), id = t.dataset[k];
+  if (k === "fpcmp") { Family.mark(id, "seen"); return openCompare("current", "p:" + id); }
+  if (k === "fpuse") return openScenario("p:" + id);
+  if (k === "fpsave") return Family.saveAsScenario(id);
+  if (k === "fpdel") { if (armBtn(t, "Confirm")) Family.removeProp(id); return; }
+  if (k === "fbtoggle") { const b = Family.branch(id); if (b) Family.setActive(id, !b.active); return; }
+  if (k === "fbdel") { if (armBtn(t, "Delete it and its proposals?")) Family.removeBranch(id); return; }
+  if (k === "fbcopy") { const b = Family.branch(id); if (!b) return; const url = Family.link(b), inp = $(`#fam [data-fblink="${id}"]`);
+    const done = () => toast("Link copied. Send it to family by message or email.");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => { if (inp) { inp.focus(); inp.select(); } toast("Select the link and copy it."); });
+    else { if (inp) { inp.focus(); inp.select(); } toast("Select the link and copy it."); } }
+});
+$("#fam").addEventListener("focusin", e => { if (e.target.matches("[data-fblink]")) e.target.select(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Family.can() && Sync.user) Family.refresh(); });
+$("#b-propose").addEventListener("click", () => { if ($("#propose").hidden) Play.openPropose(); else closePops(); });
+$("#propose").addEventListener("click", e => {
+  e.stopPropagation();
+  if (e.target.id === "pp-send") return Play.send();
+  if (e.target.id === "pp-reset") return Play.reset();
+});
+$("#propose").addEventListener("input", e => { if (e.target.id === "pp-note") Play.note = e.target.value; if (e.target.id === "pp-name") Play.author = e.target.value; showErr("#pp-err", ""); });
+$("#cloud-load").addEventListener("click", () => { if (Play.on) { $("#cloud-note").hidden = true; Play.openPropose(); } });
+$("#cloud-dismiss").addEventListener("click", () => { if (Play.on) $("#cloud-note").hidden = true; });
+window.addEventListener("hashchange", () => { if (!!playToken() !== Play.on || (Play.on && playToken() !== Play.token)) location.reload(); });
+
+/* =====================================================================
    14. BOOT
    ===================================================================== */
 $(".wm-mascot").innerHTML = mascotSvg({mood: "happy", shadow: false});
+Play.init();
 Sync.init();
 renderPalette();
 if (S.step === 4 && !S.venueDone) S.step = S.guests.length ? 3 : 1;
@@ -3131,7 +3401,7 @@ if (S.step === 4) fitView();
 if (!FEATURES.changeBox) { $("#b-change").closest(".menu-wrap").hidden = true; document.documentElement.classList.add("no-changebox"); }
 renderSave(); renderAcct();
 if (FEATURES.familyReview || FEATURES.accountSave) initShare();
-if ($("#gate").hidden && !Sync.sb && !RO() && S.step === 1 && !hasContent(S) && !(S.importText || "").trim()) showLanding("start");
+if ($("#gate").hidden && !Sync.sb && !RO() && !Play.on && S.step === 1 && !hasContent(S) && !(S.importText || "").trim()) showLanding("start");
 </script>
 
 </body>

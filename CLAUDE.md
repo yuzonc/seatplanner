@@ -143,6 +143,7 @@ Everything is in the `<script>` at the end of `index.html`, in numbered sections
 | 13f | Floor plan upload (image backdrop; Claude conversion falls back to tracing) |
 | 13g | Save status `renderSave`, Excel export, layout file download/open, `browserDownload` |
 | 13h | Scenarios: `S.scenarios`, `Domain.metrics`, compare view (`openCompare`, `renderCompare`). Scenarios are left out of undo history (`snap()` skips them). New scenarios save locked; unlocking (needed to delete) means typing `SCEN_WORD` ("CHANGE"). A missing `locked` counts as locked |
+| 15c | Family playgrounds: `Play` (family side, opened by `#b=<token>`) and `Family` (couple side, Family menu). Seats only: `Play.save()` puts everything except `S.seating` back on every `persist()` |
 | 14. BOOT | Initial render, applies `FEATURES` |
 
 Plan document (also the layout file):
@@ -167,6 +168,16 @@ Plan document (also the layout file):
 - Database: `supabase/setup.sql`. Replace the two placeholder emails before running it; don't commit real emails.
 - Browser cache for sync: localStorage `seaside-sync-v1` = `{plan, rev, dirty, fresh, email, json}`. `json` holds the full plan including scenarios.
 - Sign out clears this browser's copy of the plan so no guest names are left behind.
+
+## Family playgrounds (built)
+
+- The couple picks a scenario and chooses "Share with family". That stores a frozen copy in `branches` with a random 32-character token, and gives a link `<site>/#b=<token>`.
+- Family open the link with no sign-in. They can move, swap, clear and unseat guests only. Tables, the guest list and rules are locked, and the toolbar shows "Send proposal" instead of Scenarios and More.
+- Proposals (seats plus name and note) go to `proposals` through `branch_submit()`. Family can only call `branch_open()` and `branch_submit()`, and only while the link is on. They can't read other proposals or the main plan.
+- Couple side, Family menu: Compare, Use this layout (Undo works), Save as scenario (saved locked), Delete; links can be copied, turned off or deleted.
+- Guest notes and rule reasons are removed from the shared copy. When a proposal is compared or used, the couple's own guests, groups, rules and notes are kept; only tables and seats come from the proposal.
+- Database: `supabase/branches.sql`, run once after `setup.sql`.
+- Family's browser cache: localStorage `seaside-play-v1` = `{token, name, at, base, seating, author, sent}`. It never touches `seaside-seating-v3` or `seaside-sync-v1`.
 
 ## Brand: Seat The Plan
 
